@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "ProFlowOutlook.Cli": {
+      "commandName": "Project",
+      "commandLineArgs": "status"
+    }
+  }
+}
