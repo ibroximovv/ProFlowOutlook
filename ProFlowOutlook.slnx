@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ProFlowOutlook.Cli/ProFlowOutlook.Cli.csproj" />
+  <Project Path="ProFlowOutlook.Deployment/ProFlowOutlook.Deployment.csproj" />
+</Solution>
