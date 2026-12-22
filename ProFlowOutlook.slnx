@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="ProFlowOutlook.Cli/ProFlowOutlook.Cli.csproj" />
   <Project Path="ProFlowOutlook.Deployment/ProFlowOutlook.Deployment.csproj" />
+  <Project Path="ProFlowOutlookAddIn/ProFlowOutlookAddIn.csproj" Id="c59971a2-57c7-44b6-b27f-f8660825b234" />
 </Solution>
