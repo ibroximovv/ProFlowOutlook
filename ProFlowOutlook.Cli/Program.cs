@@ -31,8 +31,17 @@ try
             new AddInInstaller(Console.WriteLine).Install(args[1], args[2]);
             return 0;
 
+        case "update":
+            if (args.Length < 2)
+            {
+                Console.WriteLine("Ishlatish: update <zip>");
+                return 2;
+            }
+            new AddInInstaller(Console.WriteLine).Update(args[1]);
+            return 0;
+
         default:
-            Console.WriteLine("Buyruqlar: status, package <zip>, install <zip> <cer>");
+            Console.WriteLine("Buyruqlar: status, package <zip>, install <zip> <cer>, update <zip>");
             return 2;
     }
 }

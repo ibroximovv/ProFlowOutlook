@@ -15,6 +15,9 @@ namespace ProFlowOutlook.Deployment
         private readonly string _old;
         private bool _applied;
 
+        // Ochilgan, lekin hali joyiga qo'yilmagan nusxa.
+        public string NewDir => _new;
+
         public FolderSwap(string targetDir)
         {
             _target = targetDir;

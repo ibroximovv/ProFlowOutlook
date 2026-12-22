@@ -12,4 +12,12 @@
 		<Reference Include="System.IO.Compression.FileSystem" />
 	</ItemGroup>
 
+	<!-- XML kanonik shakli (imzo tekshiruvi): net472 da tayyor, .NET 10 da NuGet paketi. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+		<Reference Include="System.Security" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+	</ItemGroup>
+
 </Project>
