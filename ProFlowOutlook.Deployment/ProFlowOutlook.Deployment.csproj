@@ -6,4 +6,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+	<!-- .NET Framework: zip klasslari alohida assembly'da. .NET 10 da ular tayyor turadi. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+		<Reference Include="System.IO.Compression" />
+		<Reference Include="System.IO.Compression.FileSystem" />
+	</ItemGroup>
+
 </Project>

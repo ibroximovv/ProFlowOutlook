@@ -15,6 +15,10 @@ namespace ProFlowOutlook.Deployment
 
         public static string InstalledVstoPath => Path.Combine(TargetDir, VstoFileName);
 
+        // Outlook o'qiydigan manzil. |vstolocal: ClickOnce keshisiz, aynan shu papkadan yuklash.
+        public static string ManifestUrl =>
+            "file:///" + InstalledVstoPath.Replace('\\', '/') + "|vstolocal";
+
         // 32-bit jarayonda SpecialFolder.ProgramFiles "Program Files (x86)" ni beradi.
         // ProgramW6432 esa doim 64-bit papkani ko'rsatadi.
         private static string ProgramFiles64 =>
