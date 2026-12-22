@@ -69,6 +69,15 @@ namespace ProFlowOutlook.Deployment
             _log($"Yangilandi: {installed} -> {package.Version}");
         }
 
+        // Fayllarga tegmaydi, faqat HKLM kalitlari va policy'ni qayta yozadi.
+        public void Repair()
+        {
+            Prerequisites.RequireAdmin();
+            MachineRegistration.Register();
+            RegisterUsers();
+            _log("Registry tiklandi, fayllar o'zgarmadi.");
+        }
+
         // Qayta ishga tushirsa ham xavfsiz: yo'q narsani o'chirish xato emas.
         // Foydalanuvchi ma'lumoti (%LOCALAPPDATA%\ProFlowOutlook) o'chirilmaydi.
         public void Uninstall(bool force)
