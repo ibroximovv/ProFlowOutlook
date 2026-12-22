@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Xml;
 using System.Xml;
+using System.Security.Cryptography.X509Certificates;
 
 namespace ProFlowOutlook.Deployment
 {
@@ -49,6 +50,26 @@ namespace ProFlowOutlook.Deployment
                 Modulus = ReadBase64(signature, key + "ds:Modulus", ns),
                 Exponent = ReadBase64(signature, key + "ds:Exponent", ns),
             };
+        }
+
+        // Imzolagan sertifikat. .vsto ichida CA zanjiri ham bo'lishi mumkin,
+        // shuning uchun kaliti imzo kaliti bilan bir xil bo'lganini olamiz.
+        public static X509Certificate2? ReadSignerCertificate(string vstoPath)
+        {
+            byte[] signerModulus = ReadSignerKey(vstoPath).Modulus!;
+            XmlElement signature = GetSignature(LoadXml(vstoPath));
+
+            foreach (XmlNode node in signature.SelectNodes(".//ds:X509Certificate", Namespaces(signature.OwnerDocument))!)
+            {
+                X509Certificate2 cert = CertificateTrust.Load(Convert.FromBase64String(node.InnerText));
+                using (RSA? rsa = cert.GetRSAPublicKey())
+                {
+                    if (rsa != null && rsa.ExportParameters(false).Modulus!.SequenceEqual(signerModulus))
+                        return cert;
+                }
+                cert.Dispose();
+            }
+            return null;
         }
 
         // Algoritm qat'iy: RSA + SHA-256. Fayl o'zi boshqa (kuchsiz) algoritm tanlay olmaydi.

@@ -40,8 +40,18 @@ try
             new AddInInstaller(Console.WriteLine).Update(args[1]);
             return 0;
 
+        case "uninstall":
+            bool force = args.Length > 1 && args[1] == "--force";
+            if (args.Length > 1 && !force)
+            {
+                Console.WriteLine("Ishlatish: uninstall [--force]");
+                return 2;
+            }
+            new AddInInstaller(Console.WriteLine).Uninstall(force);
+            return 0;
+
         default:
-            Console.WriteLine("Buyruqlar: status, package <zip>, install <zip> <cer>, update <zip>");
+            Console.WriteLine("Buyruqlar: status, package <zip>, install <zip> <cer>, update <zip>, uninstall [--force]");
             return 2;
     }
 }

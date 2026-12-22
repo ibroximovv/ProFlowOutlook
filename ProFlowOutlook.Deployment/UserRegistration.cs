@@ -33,6 +33,15 @@ namespace ProFlowOutlook.Deployment
             ClearDisabledState(root);
         }
 
+        public static void Remove(RegistryKey root)
+        {
+            // Faqat o'z qiymatimiz: AddinList'da boshqa add-in'lar ham bo'lishi mumkin.
+            using (RegistryKey? key = root.OpenSubKey(PolicyKey, writable: true))
+                key?.DeleteValue(AddInInfo.Id, throwOnMissingValue: false);
+
+            ClearDisabledState(root);
+        }
+
         public static bool IsPolicySet(RegistryKey root)
         {
             using (RegistryKey? key = root.OpenSubKey(PolicyKey))

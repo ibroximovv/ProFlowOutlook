@@ -4,6 +4,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
+using System.Xml;
 
 namespace ProFlowOutlook.Deployment
 {
@@ -66,6 +67,71 @@ namespace ProFlowOutlook.Deployment
 
             Deploy(package, trustedKey, isNew: false);
             _log($"Yangilandi: {installed} -> {package.Version}");
+        }
+
+        // Qayta ishga tushirsa ham xavfsiz: yo'q narsani o'chirish xato emas.
+        // Foydalanuvchi ma'lumoti (%LOCALAPPDATA%\ProFlowOutlook) o'chirilmaydi.
+        public void Uninstall(bool force)
+        {
+            Prerequisites.RequireAdmin();
+            Prerequisites.RequireOutlookClosed();
+
+            int queued = OfflineQueue.CountAll();
+            if (queued > 0 && !force)
+                throw new InvalidOperationException(
+                    $"Navbatda {queued} ta yuborilmagan xat bor. Agentni yoqib, Outlook'ni oching: " +
+                    "add-in ularni yuboradi. Yoki --force bilan o'chiring.");
+
+            // Sertifikat .vsto ichida: fayllar o'chishidan oldin o'qib olamiz.
+            using (X509Certificate2? cert = TryReadSignerCertificate())
+            {
+                // Avval papka: fayl band bo'lsa shu yerda to'xtaymiz, registry hali butun.
+                var swap = new FolderSwap(AddInInfo.TargetDir);
+                swap.MoveAway();
+
+                MachineRegistration.Unregister();
+                _log("HKLM kalitlari o'chirildi.");
+
+                foreach (string sid in UserRegistration.GetLoadedUserSids())
+                {
+                    using (RegistryKey? root = Registry.Users.OpenSubKey(sid, writable: true))
+                    {
+                        if (root == null)
+                            continue;
+                        UserRegistration.Remove(root);
+                        _log($"Policy o'chirildi: {sid}");
+                    }
+                }
+
+                if (cert != null)
+                {
+                    CertificateTrust.Remove(cert);
+                    _log($"Sertifikat olib tashlandi: {cert.Subject} {cert.Thumbprint}");
+                }
+
+                swap.Commit();
+                _log(swap.HasLeftover
+                    ? $"OGOHLANTIRISH: papka to'liq o'chmadi: {AddInInfo.TargetDir}.old"
+                    : $"Fayllar o'chirildi: {AddInInfo.TargetDir}");
+            }
+            _log("Add-in o'chirildi.");
+        }
+
+        // .vsto yo'q yoki buzilgan bo'lsa ham uninstall to'xtab qolmasligi kerak.
+        private X509Certificate2? TryReadSignerCertificate()
+        {
+            try
+            {
+                if (File.Exists(AddInInfo.InstalledVstoPath))
+                    return PackageSignature.ReadSignerCertificate(AddInInfo.InstalledVstoPath);
+            }
+            catch (Exception ex) when (ex is XmlException || ex is CryptographicException || ex is FormatException)
+            {
+                _log("OGOHLANTIRISH: .vsto o'qilmadi: " + ex.Message);
+            }
+
+            _log("Sertifikat aniqlanmadi, do'konlarga tegilmadi.");
+            return null;
         }
 
         private void CheckEnvironment()

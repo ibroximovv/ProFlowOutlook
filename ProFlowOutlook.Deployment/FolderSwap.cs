@@ -67,6 +67,21 @@ namespace ProFlowOutlook.Deployment
             _applied = false;
         }
 
+        // Uninstall uchun: X -> X.old. Biror fayl band bo'lsa, nom o'zgarmaydi va hech narsa buzilmaydi.
+        // Keyin Commit() X.old ni o'chiradi.
+        public void MoveAway()
+        {
+            DeleteIfExists(_new);
+            if (Directory.Exists(_target))
+            {
+                DeleteIfExists(_old);
+                Directory.Move(_target, _old);
+            }
+        }
+
+        // Commit o'chira olmagan qoldiq bormi.
+        public bool HasLeftover => Directory.Exists(_old);
+
         // .old o'chmasa ham o'rnatish bajarilgan: qoldiqni keyingi Prepare tozalaydi.
         public void Commit()
         {

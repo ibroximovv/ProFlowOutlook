@@ -14,6 +14,32 @@ namespace ProFlowOutlook.Deployment
 #endif
         }
 
+        public static X509Certificate2 Load(byte[] data)
+        {
+#if NET
+            return X509CertificateLoader.LoadCertificate(data);
+#else
+            return new X509Certificate2(data);
+#endif
+        }
+
+        // Install qo'ygan joylardan olib tashlaydi. Do'konda bo'lmasa, hech narsa qilmaydi.
+        public static void Remove(X509Certificate2 cert)
+        {
+            Delete(StoreName.TrustedPublisher, cert);
+            if (cert.Subject == cert.Issuer)
+                Delete(StoreName.Root, cert);
+        }
+
+        private static void Delete(StoreName name, X509Certificate2 cert)
+        {
+            using (var store = new X509Store(name, StoreLocation.LocalMachine))
+            {
+                store.Open(OpenFlags.ReadWrite);
+                store.Remove(cert);
+            }
+        }
+
         public static void Install(X509Certificate2 cert)
         {
             Add(StoreName.TrustedPublisher, cert);
