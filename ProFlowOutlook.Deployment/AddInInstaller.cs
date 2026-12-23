@@ -88,7 +88,7 @@ namespace ProFlowOutlook.Deployment
             int queued = OfflineQueue.CountAll();
             if (queued > 0 && !force)
                 throw new InvalidOperationException(
-                    $"Navbatda {queued} ta yuborilmagan xat bor. Agentni yoqib, Outlook'ni oching: " +
+                    $"Agentga yetmagan {queued} ta xat nusxasi bor. Agentni yoqib, Outlook'ni oching: " +
                     "add-in ularni yuboradi. Yoki --force bilan o'chiring.");
 
             // Sertifikat .vsto ichida: fayllar o'chishidan oldin o'qib olamiz.
@@ -169,10 +169,11 @@ namespace ProFlowOutlook.Deployment
                 swap.Apply();
                 _log($"Fayllar: {AddInInfo.TargetDir}");
 
+                RegisterUsers();
+
+                // Oxirida: undan keyin xato chiqmaydi, ya'ni izohdagi versiya doim fayllarga mos.
                 MachineRegistration.Register();
                 _log("HKLM kalitlari yozildi.");
-
-                RegisterUsers();
             }
             catch
             {

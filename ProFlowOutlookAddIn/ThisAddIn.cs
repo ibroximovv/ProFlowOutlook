@@ -13,35 +13,38 @@ namespace ProFlowOutlookAddIn
     {
         private const string PR_SMTP_ADDRESS = "http://schemas.microsoft.com/mapi/proptag/0x39FE001F";
 
+        private const int AgentPort = 3555;
         private const string AgentOutlookUrl = "http://localhost:3555/outlook";
         private const string AgentSystemUrl = "http://localhost:3555/system";
         private const string AgentToken = "c3RhdGljX3Rva2VuX2Zvcl93ZWJzZXJ2ZXI";
 
         private const int AgentTimeoutMs = 10000;
-        private const int PolicyTimeoutMs = 2000;
         private const int QueuedTimeoutMs = 30000;
-        private const int HeartbeatIntervalMs = 30000;
 
-        // policy.json — oxirgi ma'lum /system javobi; queue\ — agent o'chiq paytda bloklangan xatlar.
+        // policy.json — oxirgi ma'lum /system javobi; queue\ — agent o'chiq paytda ketgan xatlar nusxasi.
         private static readonly string AddInDataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProFlowOutlook");
         private static readonly string PolicyCachePath = Path.Combine(AddInDataDir, "policy.json");
         private static readonly string OfflineQueueDir = Path.Combine(AddInDataDir, "queue");
 
-        private static readonly object PolicyCacheLock = new object();
+        // Policy xotirada turadi. volatile: fon oqimi yozadi, UI oqimi (ItemSend) o'qiydi.
+        private static volatile AgentPolicy _policy = new AgentPolicy();
 
-        // static — aks holda GC timer'ni yig'ib yuboradi.
-        private static System.Threading.Timer _heartbeatTimer;
+        // Policy Outlook ochilgandan beri olindimi (bir marta yetadi).
+        private static bool _policyFetched;
 
-        // 1 — navbat yuborilmoqda (bitta fayl ikki marta ketmasin).
-        private static int _flushRunning;
+        // 1 — sinxronlash ketmoqda (bitta navbat fayli ikki marta ketmasin).
+        private static int _syncRunning;
 
         private void ThisAddIn_Startup(object sender, System.EventArgs e)
         {
             Application.ItemSend += Application_ItemSend;
 
-            // Darhol va har 30 s: policy keshi yangilanadi, agent qaytgan bo'lsa navbat yuboriladi.
-            _heartbeatTimer = new System.Threading.Timer(_ => FetchPolicy(), null, 0, HeartbeatIntervalMs);
+            // Diskdan bir marta: agent hali yonmagan bo'lsa ham oxirgi ma'lum policy bilan ishlaymiz.
+            _policy = LoadCachedPolicy();
+
+            // Fonda: policy yangilanadi, agent yoniq bo'lsa navbat yuboriladi. Outlook buni kutmaydi.
+            System.Threading.Tasks.Task.Run(() => SyncWithAgent());
         }
 
         // UI oqimida ishlaydi: bu yerda kutilgan har soniya — Outlook qotgan soniya.
@@ -50,36 +53,29 @@ namespace ProFlowOutlookAddIn
             Outlook.MailItem mail = Item as Outlook.MailItem;
             if (mail == null) return;
 
-            bool agentAlive = FetchPolicy();
-            AgentPolicy policy = LoadCachedPolicy();
+            // Fonda: agent Outlook'dan keyin yongan bo'lsa, policy va navbat shu yerda yetib oladi.
+            System.Threading.Tasks.Task.Run(() => SyncWithAgent());
+
+            AgentPolicy policy = _policy;
 
             // Outlook nazorati o'chirilgan (/system: "outlook": false) — xat tekshirilmaydi, agentga ham ketmaydi.
             if (!policy.Outlook) return;
 
-            OutgoingMail payload = null;
-            if (agentAlive)
+            OutgoingMail payload = BuildPayload(mail, policy);
+            AgentReply reply = AskAgent(payload);
+
+            // Agent o'chiq: xat bloklanmaydi. isBlockIfOffline yoniq bo'lsa nusxasi navbatga yoziladi.
+            if (reply.AgentUnreachable)
             {
-                payload = BuildPayload(mail, policy);
-                AgentReply reply = AskAgent(payload);
-                if (!reply.AgentUnreachable)
-                {
-                    if (reply.Block)
-                    {
-                        Cancel = true;
-                        ShowBlocked();
-                    }
-                    return;
-                }
+                if (policy.IsBlockIfOffline) QueueOffline(payload);
+                return;
             }
 
-            // Agent yo'q: qarorni keshdagi isBlockIfOffline beradi.
-            if (!policy.IsBlockIfOffline) return;
-
-            if (payload == null) payload = BuildPayload(mail, policy);
-
-            QueueOffline(payload);
-            Cancel = true;
-            ShowBlocked();
+            if (reply.Block)
+            {
+                Cancel = true;
+                ShowBlocked();
+            }
         }
 
         private OutgoingMail BuildPayload(Outlook.MailItem mail, AgentPolicy policy)
@@ -247,9 +243,6 @@ namespace ProFlowOutlookAddIn
 
                 string exchangeUserEmail = SafeGet(() => addressEntry.GetExchangeUser()?.PrimarySmtpAddress);
                 if (IsEmail(exchangeUserEmail)) return exchangeUserEmail;
-
-                string distributionListEmail = SafeGet(() => addressEntry.GetExchangeDistributionList()?.PrimarySmtpAddress);
-                if (IsEmail(distributionListEmail)) return distributionListEmail;
             }
 
             return recipient.Address ?? recipient.Name ?? "";
@@ -258,9 +251,11 @@ namespace ProFlowOutlookAddIn
         // POST /outlook -> {"success":true,"block":...}. errors[] kelsa block yo'q — fail-open.
         private AgentReply AskAgent(OutgoingMail payload)
         {
+            if (!IsAgentListening()) return new AgentReply { AgentUnreachable = true };
+
             try
             {
-                HttpWebRequest http = PostMail(payload, false, AgentTimeoutMs);
+                HttpWebRequest http = PostMail(payload, AgentTimeoutMs);
 
                 using (WebResponse response = http.GetResponse())
                 using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
@@ -281,42 +276,62 @@ namespace ProFlowOutlookAddIn
             }
         }
 
-        // GET /system. true — agent tirik (har qanday HTTP javob, 401/500 ham).
-        // 3555 yopiq bo'lsa 2 s ichida "ConnectFailure" emas "Timeout" chiqadi — javob yo'qning har turi "agent yo'q".
-        private static bool FetchPolicy()
+        // 3555 ni kimdir tinglayaptimi — Windows'ning o'zidan so'raladi, ulanish va timeout yo'q.
+        // Busiz yopiq portga ulanish 4-8 s kutadi va Outlook shuncha vaqt qotadi.
+        private static bool IsAgentListening()
         {
-            WebResponse response;
             try
             {
-                response = CreateRequest(AgentSystemUrl, "GET", PolicyTimeoutMs).GetResponse();
+                IPEndPoint[] listeners = System.Net.NetworkInformation.IPGlobalProperties
+                    .GetIPGlobalProperties().GetActiveTcpListeners();
+                return Array.Exists(listeners, p => p.Port == AgentPort);
             }
-            catch (WebException ex) when (ex.Response != null)
+            catch
             {
-                response = ex.Response;
+                return true; // aniqlab bo'lmadi — odatdagi yo'l: so'rov yuboramiz
+            }
+        }
+
+        // Fonda: startda va har xatda. Agent o'chiq bo'lsa darhol qaytadi.
+        // Agent Outlook'dan keyin yonsa ham birinchi xatda policy olinadi va navbat yuboriladi — timer kerak emas.
+        private static void SyncWithAgent()
+        {
+            if (!IsAgentListening()) return;
+            if (System.Threading.Interlocked.Exchange(ref _syncRunning, 1) == 1) return;
+            try
+            {
+                if (!_policyFetched) _policyFetched = FetchPolicy();
+                FlushQueue();
+            }
+            finally
+            {
+                System.Threading.Interlocked.Exchange(ref _syncRunning, 0);
+            }
+        }
+
+        // GET /system -> xotira + policy.json. true — policy olindi.
+        private static bool FetchPolicy()
+        {
+            try
+            {
+                using (WebResponse response = CreateRequest(AgentSystemUrl, "GET", AgentTimeoutMs).GetResponse())
+                using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                {
+                    // Real /system: {"blockMessage","isBlockIfOffline","whatsapp","telegram","outlook","extensions"}.
+                    // isBlockIfOffline kelmasa (boshqa shakl) eski to'g'ri policy qoladi.
+                    JObject json = JObject.Parse(reader.ReadToEnd());
+                    if (json["isBlockIfOffline"]?.Type != JTokenType.Boolean) return false;
+
+                    AgentPolicy policy = json.ToObject<AgentPolicy>();
+                    _policy = policy;
+                    SaveCachedPolicy(policy);
+                    return true;
+                }
             }
             catch
             {
                 return false;
             }
-
-            System.Threading.Tasks.Task.Run(() => FlushQueue());
-
-            try
-            {
-                using (response)
-                using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
-                {
-                    // Real /system: {"blockMessage","isBlockIfOffline","whatsapp","telegram","outlook","extensions"}.
-                    // isBlockIfOffline kelmasa (401, 500, boshqa shakl) kesh yozilmaydi — eski to'g'ri qiymat qoladi.
-                    JObject json = JObject.Parse(reader.ReadToEnd());
-                    JToken flag = json["isBlockIfOffline"];
-                    if (flag != null && flag.Type == JTokenType.Boolean)
-                        SaveCachedPolicy(json.ToObject<AgentPolicy>());
-                }
-            }
-            catch { }
-
-            return true;
         }
 
         private static HttpWebRequest CreateRequest(string url, string method, int timeoutMs)
@@ -330,8 +345,8 @@ namespace ProFlowOutlookAddIn
             return http;
         }
 
-        // POST /outlook, multipart/form-data. isBlocked=false — qarorni server beradi; true — xat allaqachon bloklangan.
-        private static HttpWebRequest PostMail(OutgoingMail mail, bool isBlocked, int timeoutMs)
+        // POST /outlook, multipart/form-data. isBlocked doim false: add-in o'zi hech narsani bloklamaydi.
+        private static HttpWebRequest PostMail(OutgoingMail mail, int timeoutMs)
         {
             HttpWebRequest http = CreateRequest(AgentOutlookUrl, "POST", timeoutMs);
             string boundary = "----proflow" + Guid.NewGuid().ToString("N");
@@ -340,7 +355,7 @@ namespace ProFlowOutlookAddIn
             using (var body = new MemoryStream())
             {
                 WriteField(body, boundary, "userData", JsonConvert.SerializeObject(mail.UserData));
-                WriteField(body, boundary, "isBlocked", isBlocked ? "true" : "false");
+                WriteField(body, boundary, "isBlocked", "false");
 
                 foreach (MailFile file in mail.Files ?? new List<MailFile>())
                 {
@@ -375,27 +390,20 @@ namespace ProFlowOutlookAddIn
             s.Write(bytes, 0, bytes.Length);
         }
 
-        // Heartbeat (fon oqimi) va ItemSend bir vaqtda yozishi/o'qishi mumkin.
+        // Disk nusxasi faqat keyingi start uchun: agent o'chiq holda Outlook ochilsa ham policy ma'lum bo'lsin.
         private static void SaveCachedPolicy(AgentPolicy policy)
         {
-            lock (PolicyCacheLock)
-            {
-                Directory.CreateDirectory(AddInDataDir);
-                File.WriteAllText(PolicyCachePath, JsonConvert.SerializeObject(policy));
-            }
+            Directory.CreateDirectory(AddInDataDir);
+            File.WriteAllText(PolicyCachePath, JsonConvert.SerializeObject(policy));
         }
 
-        // Kesh yo'q yoki buzilgan — default: nazorat yoqilgan, offline blok yo'q (xat ketadi).
-        // Eski {"blockMode":...} kesh ham default bo'ladi — agent birinchi javob berganda yangilanadi.
+        // Faqat startda chaqiriladi. Kesh yo'q yoki buzilgan — default: nazorat yoqilgan, navbat yo'q.
         private static AgentPolicy LoadCachedPolicy()
         {
             try
             {
-                lock (PolicyCacheLock)
-                {
-                    if (File.Exists(PolicyCachePath))
-                        return JsonConvert.DeserializeObject<AgentPolicy>(File.ReadAllText(PolicyCachePath)) ?? new AgentPolicy();
-                }
+                if (File.Exists(PolicyCachePath))
+                    return JsonConvert.DeserializeObject<AgentPolicy>(File.ReadAllText(PolicyCachePath)) ?? new AgentPolicy();
             }
             catch { }
             return new AgentPolicy();
@@ -417,10 +425,10 @@ namespace ProFlowOutlookAddIn
             catch { }
         }
 
-        // Navbatdagi xatlar eskisidan boshlab /outlook ga isBlocked=true bilan ketadi (qaror kerak emas, faqat hodisa yozuvi).
+        // Agent o'chiq paytda ketgan xatlarni eskisidan boshlab yuboradi — tizimda ko'rinishi uchun.
+        // Xatlar allaqachon ketgan: javobdagi block o'qilmaydi.
         private static void FlushQueue()
         {
-            if (System.Threading.Interlocked.Exchange(ref _flushRunning, 1) == 1) return;
             try
             {
                 if (!Directory.Exists(OfflineQueueDir)) return;
@@ -432,14 +440,10 @@ namespace ProFlowOutlookAddIn
                     if (!SendQueued(file)) break;
             }
             catch { }
-            finally
-            {
-                System.Threading.Interlocked.Exchange(ref _flushRunning, 0);
-            }
         }
 
         // false — agent yo'q yoki xato: to'xtaymiz, qolganlari keyingi safar (tartib buzilmaydi).
-        // TAXMIN: real agent isBlocked=true ni "agent bloklagan xat" deb serverga yozadi — mentordan tekshiriladi.
+        // isBlocked=false: xat bloklanmagan, haqiqatan ketgan.
         private static bool SendQueued(string file)
         {
             OutgoingMail mail;
@@ -456,7 +460,7 @@ namespace ProFlowOutlookAddIn
 
             try
             {
-                PostMail(mail, true, QueuedTimeoutMs).GetResponse().Dispose();
+                PostMail(mail, QueuedTimeoutMs).GetResponse().Dispose();
                 File.Delete(file);
                 return true;
             }
@@ -523,7 +527,6 @@ namespace ProFlowOutlookAddIn
         private class AgentReply
         {
             [JsonProperty("block")] public bool Block { get; set; }
-            [JsonProperty("reason")] public string Reason { get; set; }
             [JsonIgnore] public bool AgentUnreachable { get; set; }
         }
 
@@ -534,56 +537,11 @@ namespace ProFlowOutlookAddIn
             catch { return default(T); }
         }
 
-        // Amaliy tekshiruv: bitta "@"; local qism 1..64, "."/".." chegaralari, maxsus belgisiz;
-        // domen kamida 2 bo'lak (harf/raqam/"-"), TLD kamida 2 belgi va faqat raqam emas.
+        // Ism yoki ichki Exchange manzili ("/O=...") email emasligini ajratadi.
         private static bool IsEmail(string s)
         {
-            if (string.IsNullOrEmpty(s) || s.Length > 254) return false;
-
-            int at = s.IndexOf('@');
-            if (at <= 0 || at != s.LastIndexOf('@')) return false;
-
-            return IsValidLocalPart(s.Substring(0, at)) && IsValidDomain(s.Substring(at + 1));
-        }
-
-        private static bool IsValidLocalPart(string local)
-        {
-            if (local.Length == 0 || local.Length > 64) return false;
-            if (local[0] == '.' || local[local.Length - 1] == '.' || local.Contains("..")) return false;
-
-            foreach (char c in local)
-            {
-                if (c <= ' ' || c > '~') return false;
-                if ("()<>[]:;,\\\"".IndexOf(c) >= 0) return false;
-            }
-            return true;
-        }
-
-        private static bool IsValidDomain(string domain)
-        {
-            if (domain.Length == 0 || domain.Length > 253) return false;
-
-            string[] labels = domain.Split('.');
-            if (labels.Length < 2) return false;
-
-            foreach (string label in labels)
-            {
-                if (label.Length == 0 || label.Length > 63) return false;
-                if (label[0] == '-' || label[label.Length - 1] == '-') return false;
-
-                foreach (char c in label)
-                {
-                    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
-                    if (!ok) return false;
-                }
-            }
-
-            string tld = labels[labels.Length - 1];
-            if (tld.Length < 2) return false;
-
-            foreach (char c in tld)
-                if (c < '0' || c > '9') return true;
-            return false;
+            try { return new System.Net.Mail.MailAddress(s).Address == s; }
+            catch { return false; }
         }
 
         private static bool IsInternalOutlookAddress(string s)

@@ -5,8 +5,8 @@ using Microsoft.Win32;
 
 namespace ProFlowOutlook.Deployment
 {
-    // Agent o'chiq paytda bloklangan va hali agentga yuborilmagan xatlar.
-    // Add-in o'chirilsa, ularni hech kim yubormaydi.
+    // Agent o'chiq paytda ketgan xatlarning agentga hali yetmagan nusxalari.
+    // Add-in o'chirilsa, ular tizimda ko'rinmay qoladi.
     public static class OfflineQueue
     {
         private const string ProfileListKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";

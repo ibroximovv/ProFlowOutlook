@@ -9,6 +9,7 @@
   <Project Path="ProFlowOutlook.CustomActions/ProFlowOutlook.CustomActions.csproj" Id="d875c4df-defd-4aa1-bfaf-a9be46d85a7c" />
   <Project Path="ProFlowOutlook.Deployment/ProFlowOutlook.Deployment.csproj" />
   <Project Path="ProFlowOutlook.Setup/ProFlowOutlook.Setup.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0">
+    <BuildDependency Project="ProFlowOutlookAddIn/ProFlowOutlookAddIn.csproj" />
     <Platform Solution="*|Any CPU" Project="x64" />
   </Project>
   <Project Path="ProFlowOutlookAddIn/ProFlowOutlookAddIn.csproj" Id="c59971a2-57c7-44b6-b27f-f8660825b234" />

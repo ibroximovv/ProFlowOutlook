@@ -33,6 +33,13 @@
       <Component Id="AddInCerComponent" Directory="PAYLOADFOLDER">
         <File Id="AddInCer" Source="$(var.AddInCer)" Name="ProFlowOutlook.cer" />
       </Component>
+		<!-- Update vositasi: keyingi versiyalarga faqat zip kerak bo'ladi. -->
+		<Component Id="CliExeComponent" Directory="PAYLOADFOLDER">
+			<File Id="CliExe" Source="$(var.CliDir)ProFlowOutlook.Cli.exe" />
+		</Component>
+		<Component Id="CliDeploymentComponent" Directory="PAYLOADFOLDER">
+			<File Id="CliDeployment" Source="$(var.CliDir)ProFlowOutlook.Deployment.dll" />
+		</Component>
     </Feature>
   </Package>
 </Wix>

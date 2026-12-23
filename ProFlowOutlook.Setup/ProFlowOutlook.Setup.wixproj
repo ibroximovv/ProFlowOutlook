@@ -1,20 +1,21 @@
-<Project Sdk="WixToolset.Sdk/5.0.2">
+﻿<Project Sdk="WixToolset.Sdk/5.0.2">
 
   <PropertyGroup>
     <OutputName>ProFlowOutlookSetup</OutputName>
     <Platform>x64</Platform>
 
     <!-- MSI ichiga qo'yiladigan add-in. Yangi versiyada faqat shu raqam o'zgaradi. -->
-    <AddInVersion Condition="'$(AddInVersion)' == ''">1.1.4</AddInVersion>
+    <AddInVersion Condition="'$(AddInVersion)' == ''">1.1.7</AddInVersion>
     <AddInZip>$(MSBuildProjectDirectory)\..\dist\ProFlowOutlook-$(AddInVersion).0.zip</AddInZip>
     <AddInCer Condition="'$(AddInCer)' == ''">C:\Dev\ProFlowOutlookCert\ProFlowOutlookTest.cer</AddInCer>
 
     <!-- .wxs ichida $(var.AddInVersion) va hokazo. -->
-    <DefineConstants>$(DefineConstants);AddInVersion=$(AddInVersion);AddInZip=$(AddInZip);AddInCer=$(AddInCer)</DefineConstants>
+	  <DefineConstants>$(DefineConstants);AddInVersion=$(AddInVersion);AddInZip=$(AddInZip);AddInCer=$(AddInCer);CliDir=..\ProFlowOutlook.Cli\bin\$(Configuration)\net472\</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ProFlowOutlook.CustomActions\ProFlowOutlook.CustomActions.csproj" />
+	  <ProjectReference Include="..\ProFlowOutlook.Cli\ProFlowOutlook.Cli.csproj" />
   </ItemGroup>
 
   <!-- Zip yoki .cer yo'q bo'lsa tushunarli xato beradi. Oldingi MSI o'chiriladi:
