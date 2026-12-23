@@ -1,0 +1,35 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Binary Id="AddInCA"
+            SourceFile="..\ProFlowOutlook.CustomActions\bin\$(Configuration)\net472\ProFlowOutlook.CustomActions.CA.dll" />
+
+    <!-- deferred + Impersonate="no" = SYSTEM nomidan. Return="check" = xato bo'lsa MSI ortga qaytadi. -->
+    <CustomAction Id="InstallAddIn" BinaryRef="AddInCA" DllEntry="InstallAddIn"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="UpdateAddIn" BinaryRef="AddInCA" DllEntry="UpdateAddIn"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="UninstallAddIn" BinaryRef="AddInCA" DllEntry="UninstallAddIn"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- Action nomi bilan bir xil property = o'sha action'ning CustomActionData'si. -->
+    <SetProperty Id="InstallAddIn" Value="ZIP=[PAYLOADFOLDER]ProFlowOutlook.zip;CER=[PAYLOADFOLDER]ProFlowOutlook.cer"
+                 Before="InstallAddIn" Sequence="execute" />
+    <SetProperty Id="UpdateAddIn" Value="ZIP=[PAYLOADFOLDER]ProFlowOutlook.zip;CER=[PAYLOADFOLDER]ProFlowOutlook.cer"
+                 Before="UpdateAddIn" Sequence="execute" />
+    <SetProperty Id="UninstallAddIn" Value="FORCE=[FORCE]"
+                 Before="UninstallAddIn" Sequence="execute" />
+
+    <!-- Eng oxirida, zip diskka tushgandan keyin. Uchtadan ko'pi bilan bittasi ishlaydi. -->
+    <InstallExecuteSequence>
+      <!-- Birinchi o'rnatish va repair -->
+      <Custom Action="InstallAddIn" Before="InstallFinalize"
+              Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
+      <!-- Eski MSI ustiga yangisi -->
+      <Custom Action="UpdateAddIn" Before="InstallFinalize"
+              Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
+      <!-- Haqiqiy uninstall. UPGRADINGPRODUCTCODE = eski MSI upgrade ichida o'chirilyapti: add-in'ga tegmaymiz. -->
+      <Custom Action="UninstallAddIn" Before="InstallFinalize"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

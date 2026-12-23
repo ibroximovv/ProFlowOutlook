@@ -66,7 +66,7 @@ namespace ProFlowOutlookAddIn
                     if (reply.Block)
                     {
                         Cancel = true;
-                        ShowBlocked(policy);
+                        ShowBlocked();
                     }
                     return;
                 }
@@ -79,7 +79,7 @@ namespace ProFlowOutlookAddIn
 
             QueueOffline(payload);
             Cancel = true;
-            ShowBlocked(policy);
+            ShowBlocked();
         }
 
         private OutgoingMail BuildPayload(Outlook.MailItem mail, AgentPolicy policy)
@@ -119,7 +119,7 @@ namespace ProFlowOutlookAddIn
                     Host = at >= 0 ? sender.Substring(at + 1) : "",
                     Protocol = "smtp",
                     From = sender,
-                    To = "to(" + string.Join("; ", to) + "); cc(" + string.Join("; ", cc) + "); bcc(" + string.Join("; ", bcc) + ")",
+                    To = FormatRecipients(to, cc, bcc),
                     Subject = mail.Subject ?? "",
                     Message = mail.Body ?? "",
                     Files = refs,
@@ -128,16 +128,22 @@ namespace ProFlowOutlookAddIn
             };
         }
 
+        private static string FormatRecipients(List<string> to, List<string> cc, List<string> bcc)
+        {
+            string result = "to(" + string.Join("; ", to) + ")";
+            if (cc.Count > 0) result += "; cc(" + string.Join("; ", cc) + ")";
+            if (bcc.Count > 0) result += "; bcc(" + string.Join("; ", bcc) + ")";
+            return result;
+        }
+
         // Foydalanuvchiga agentning blockMessage'i ko'rsatiladi (reason emas).
         // blockMessage bo'sh bo'lsa — umumiy inglizcha matn, blok sababi (maxfiylik, DLP) aytilmaydi.
         private const string FallbackBlockMessage = "Your message could not be sent. Please contact your administrator.";
 
-        private static void ShowBlocked(AgentPolicy policy)
+        private static void ShowBlocked()
         {
-            string message = string.IsNullOrWhiteSpace(policy.BlockMessage) ? FallbackBlockMessage : policy.BlockMessage;
-
             System.Windows.Forms.MessageBox.Show(
-                message,
+                FallbackBlockMessage,
                 "Message not sent",
                 System.Windows.Forms.MessageBoxButtons.OK,
                 System.Windows.Forms.MessageBoxIcon.Warning);

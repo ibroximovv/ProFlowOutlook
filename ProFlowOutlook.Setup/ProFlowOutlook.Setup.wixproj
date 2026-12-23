@@ -1,0 +1,28 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <OutputName>ProFlowOutlookSetup</OutputName>
+    <Platform>x64</Platform>
+
+    <!-- MSI ichiga qo'yiladigan add-in. Yangi versiyada faqat shu raqam o'zgaradi. -->
+    <AddInVersion Condition="'$(AddInVersion)' == ''">1.1.4</AddInVersion>
+    <AddInZip>$(MSBuildProjectDirectory)\..\dist\ProFlowOutlook-$(AddInVersion).0.zip</AddInZip>
+    <AddInCer Condition="'$(AddInCer)' == ''">C:\Dev\ProFlowOutlookCert\ProFlowOutlookTest.cer</AddInCer>
+
+    <!-- .wxs ichida $(var.AddInVersion) va hokazo. -->
+    <DefineConstants>$(DefineConstants);AddInVersion=$(AddInVersion);AddInZip=$(AddInZip);AddInCer=$(AddInCer)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ProFlowOutlook.CustomActions\ProFlowOutlook.CustomActions.csproj" />
+  </ItemGroup>
+
+  <!-- Zip yoki .cer yo'q bo'lsa tushunarli xato beradi. Oldingi MSI o'chiriladi:
+       aks holda WiX zip yoki versiya almashganini sezmay, eskisini qoldiradi. -->
+  <Target Name="CheckPayload" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(AddInZip)')" Text="Zip topilmadi: $(AddInZip). Avval add-in'ni Release'da build qiling." />
+    <Error Condition="!Exists('$(AddInCer)')" Text="Sertifikat topilmadi: $(AddInCer)" />
+    <Delete Files="$(IntermediateOutputPath)$(OutputName).msi;$(OutDir)$(OutputName).msi" />
+  </Target>
+
+</Project>

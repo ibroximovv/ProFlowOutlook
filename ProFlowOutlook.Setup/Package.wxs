@@ -1,0 +1,38 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode HECH QACHON o'zgartirilmaydi: Windows eski versiyani shu orqali topadi. -->
+  <Package Name="ProFlow Outlook Add-in"
+           Manufacturer="Datagaze"
+           Version="$(var.AddInVersion)"
+           UpgradeCode="1F0C6B0E-3C52-4E0B-9D3F-6A7E52C81B94"
+           Scope="perMachine">
+
+    <!-- afterInstallInitialize: eski MSI tranzaksiya ichida o'chadi, upgrade xato bersa u ham qaytadi.
+         AllowSameVersionUpgrades: bir xil versiyali qayta build ham eskisini almashtiradi (ICE61 kutilgan). -->
+    <MajorUpgrade DowngradeErrorMessage="Kompyuterda yangiroq versiya o'rnatilgan."
+                  AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Yuborilmagan xatlar bo'lsa ham o'chirish: msiexec /x ... FORCE=1 -->
+    <Property Id="FORCE" Secure="yes" />
+
+    <!-- MSI faqat zip va .cer ni qo'yadi. Add-in papkasini (ProFlowOutlook) custom action boshqaradi,
+         shuning uchun MSI repair zip orqali yangilangan fayllarga tegmaydi. -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="PAYLOADFOLDER" Name="ProFlowOutlookSetup" />
+    </StandardDirectory>
+
+    <!-- CustomActions.wxs ni MSI'ga ulaydi. Bu qator bo'lmasa, u fayl MSI'ga kirmaydi. -->
+    <CustomActionRef Id="InstallAddIn" />
+
+    <Feature Id="Main">
+      <Component Id="AddInZipComponent" Directory="PAYLOADFOLDER">
+        <File Id="AddInZip" Source="$(var.AddInZip)" Name="ProFlowOutlook.zip" />
+      </Component>
+      <Component Id="AddInCerComponent" Directory="PAYLOADFOLDER">
+        <File Id="AddInCer" Source="$(var.AddInCer)" Name="ProFlowOutlook.cer" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
